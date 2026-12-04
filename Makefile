@@ -8,7 +8,14 @@ DBMATE  := $(COMPOSE) run --rm dbmate
 export HOST_UID := $(shell id -u)
 export HOST_GID := $(shell id -g)
 
-.PHONY: help up down logs psql migrate migrate-new rollback db-status db-reset env-check
+# Services read config from the process env only; this exports the root .env first.
+LOAD_ENV := set -a && . ./.env && set +a &&
+
+AGENT := services/agent
+API   := services/api
+
+.PHONY: help up down logs psql migrate migrate-new rollback db-status db-reset env-check \
+	install agent-dev api-dev test test-agent test-api lint lint-agent lint-api fmt
 
 help: ## List available targets
 	@grep -hE '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | \
@@ -45,3 +52,33 @@ db-status: env-check ## Show applied/pending migrations
 db-reset: env-check ## Destroy the local volume, recreate the db and migrate
 	$(COMPOSE) down -v
 	$(MAKE) up migrate
+
+install: ## Install agent (uv) and api (pnpm) dependencies
+	cd $(AGENT) && uv sync
+	cd $(API) && pnpm install --frozen-lockfile
+
+agent-dev: env-check ## Run the agent with reload on :8000
+	$(LOAD_ENV) cd $(AGENT) && uv run uvicorn --factory opspilot_agent.app:create_app --reload --port 8000
+
+api-dev: env-check ## Run the api in watch mode on :3000
+	$(LOAD_ENV) cd $(API) && pnpm start:dev
+
+test: test-agent test-api ## Run all tests (needs `make up migrate`)
+
+test-agent: env-check ## Agent: pytest (unit + integration)
+	$(LOAD_ENV) cd $(AGENT) && uv run pytest
+
+test-api: env-check ## Api: jest unit + e2e
+	$(LOAD_ENV) cd $(API) && pnpm test && pnpm test:e2e
+
+lint: lint-agent lint-api ## Lint and typecheck everything
+
+lint-agent: ## Agent: ruff + mypy --strict
+	cd $(AGENT) && uv run ruff check && uv run ruff format --check && uv run mypy
+
+lint-api: ## Api: eslint + tsc
+	cd $(API) && pnpm lint && pnpm typecheck
+
+fmt: ## Auto-format both services
+	cd $(AGENT) && uv run ruff check --fix && uv run ruff format
+	cd $(API) && pnpm lint:fix && pnpm format
