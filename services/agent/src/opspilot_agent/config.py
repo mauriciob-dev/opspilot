@@ -13,7 +13,8 @@ class Settings(BaseSettings):
     malformed variable fails at startup rather than on first use.
     """
 
-    model_config = SettingsConfigDict(extra="ignore", frozen=True)
+    # validate_by_name: lets tests build Settings(database_url=...) explicitly.
+    model_config = SettingsConfigDict(extra="ignore", frozen=True, validate_by_name=True)
 
     environment: Literal["development", "test", "production"] = Field(
         default="development", validation_alias="NODE_ENV"
