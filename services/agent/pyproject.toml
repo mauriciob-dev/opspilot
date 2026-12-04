@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "OpsPilot agent: alarm investigation, RAG retrieval, read-only tools"
 readme = "README.md"
 requires-python = "==3.12.*"
-dependencies = []
+dependencies = [
+    "pydantic-settings>=2.16.4",
+]
 
 [dependency-groups]
 dev = [
