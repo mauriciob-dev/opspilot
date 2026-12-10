@@ -1,0 +1,8 @@
+services:
+  target:
+    build: .
+    ports: ["3000:3000"]
+    environment:
+      APP_VERSION: v1.0.0
+    mem_limit: 256m
+    restart: unless-stopped
