@@ -29,7 +29,7 @@ infra/            AWS CDK (Python): Fargate + ALB, CloudWatch logs and alarms, S
 | -------------------- | -------------------------------------------------------------- |
 | `GET /health`        | Liveness plus `version`, `rssMb`, `heapUsedMb`                 |
 | `GET /orders`        | The "business" endpoint; fault behaviour shows up here         |
-| `POST /chaos/:fault` | Switch the active fault                                        |
+| `POST /chaos/:fault` | Switch the active fault (needs the `x-chaos-token` header)     |
 
 Faults:
 
@@ -44,21 +44,26 @@ Every request is logged as one JSON line with `requestId`, `route`, `status`,
 `durationMs`, `version` and the active `fault`, so logs can be correlated with
 alarms.
 
+The chaos endpoint compares the `x-chaos-token` header with the `CHAOS_TOKEN`
+environment variable and returns 401 on a mismatch. It fails closed: if
+`CHAOS_TOKEN` is not set, every chaos request is rejected.
+
 ### Run locally
 
 ```bash
 cd target-service
-docker compose up --build        # 256 MB memory limit, like a small prod task
+docker compose up --build        # 256 MB memory limit, CHAOS_TOKEN=local-dev-token
 ```
 
 ```bash
 curl localhost:3000/health
-curl -X POST localhost:3000/chaos/latency
+curl -X POST -H 'x-chaos-token: local-dev-token' localhost:3000/chaos/latency
 curl localhost:3000/orders
-curl -X POST localhost:3000/chaos/none
+curl -X POST -H 'x-chaos-token: local-dev-token' localhost:3000/chaos/none
 ```
 
-Without Docker: `npm install && npm run start:dev`.
+Without Docker: `npm install && CHAOS_TOKEN=local-dev-token npm run start:dev`.
+Tests: `npm test`.
 
 ## infra (AWS CDK)
 
@@ -95,18 +100,19 @@ Outputs: `Url`, `LogGroupName`, `AlarmTopicArn`.
 
 ```bash
 source infra/env.sh               # exports URL and TOKEN from the deployed stack
-curl -X POST "$URL/chaos/errors"
+curl -X POST -H "x-chaos-token: $TOKEN" "$URL/chaos/errors"
 end=$((SECONDS + 180)); while [ $SECONDS -lt $end ]; do curl -s "$URL/orders" > /dev/null; done
 ```
 
 The loop sends traffic for 3 minutes. Within that time `opspilot-target-5xx`
 goes into ALARM, since it needs two breaching minutes in a row. Reset with
-`curl -X POST "$URL/chaos/none"`.
+`curl -X POST -H "x-chaos-token: $TOKEN" "$URL/chaos/none"`.
 
 > **Note:** the first synth writes a random chaos token to `infra/.chaos-token`
-> (git-ignored) and passes it to the container as `CHAOS_TOKEN`. The service
-> does not check it yet, so `/chaos/*` is open to anyone who has the ALB URL.
-> Tear the stack down when you are not using it.
+> (git-ignored, reused on later deploys) and passes it to the container as
+> `CHAOS_TOKEN`. It's a plain environment variable, so anyone in the AWS account
+> who can read the ECS task definition can see it. That's fine for a demo; use
+> Secrets Manager if that matters to you.
 
 ### Tear down
 

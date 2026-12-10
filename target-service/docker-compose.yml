@@ -4,5 +4,6 @@ services:
     ports: ["3000:3000"]
     environment:
       APP_VERSION: v1.0.0
+      CHAOS_TOKEN: local-dev-token # local only; AWS gets a random one from infra/.chaos-token
     mem_limit: 256m
     restart: unless-stopped

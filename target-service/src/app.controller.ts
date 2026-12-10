@@ -4,7 +4,9 @@ import {
   Get,
   Param,
   Post,
+  UseGuards,
 } from '@nestjs/common';
+import { ChaosTokenGuard } from './chaos-token.guard';
 import { ChaosService, Fault, FAULTS, sleep } from './chaos.service';
 
 @Controller()
@@ -30,6 +32,7 @@ export class AppController {
   }
 
   @Post('chaos/:fault')
+  @UseGuards(ChaosTokenGuard)
   setFault(@Param('fault') fault: string) {
     if (!FAULTS.includes(fault as Fault)) {
       throw new BadRequestException(
