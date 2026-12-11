@@ -15,7 +15,10 @@ from aws_cdk import (
     aws_elasticloadbalancingv2 as elbv2,
     aws_logs as logs,
     aws_sns as sns,
-    aws_sns_subscriptions as subs
+    aws_sns_subscriptions as subs,
+    aws_events as events,
+    aws_events_targets as targets,
+    aws_sqs as sqs,
 )
 from constructs import Construct
 
@@ -93,6 +96,38 @@ class InfraStack(Stack):
             topic.add_subscription(subs.EmailSubscription(alert_email))
         notify = cw_actions.SnsAction(topic)
 
+        # Incident inbox for the agent
+        dlq = sqs.Queue(self, "IncidentDlq", retention_period=Duration.days(14))
+        queue = sqs.Queue(
+            self,
+            "IncidentQueue",
+            visibility_timeout=Duration.minutes(5),  # > max time the agent takes per incident
+            retention_period=Duration.days(4),
+            dead_letter_queue=sqs.DeadLetterQueue(queue=dlq, max_receive_count=3),
+        )
+
+        # Source 1: alarms. raw_message_delivery skips the SNS envelope,
+        # so the SQS body is the alarm JSON itself.
+        topic.add_subscription(subs.SqsSubscription(queue, raw_message_delivery=True))
+
+        # Source 2: tasks that died on their own (OOM, crash). Normal deploys use
+        # a different stopCode, so they don't match.
+        events.Rule(
+            self,
+            "TaskStoppedRule",
+            description="Target service task exited unexpectedly",
+            event_pattern=events.EventPattern(
+                source=["aws.ecs"],
+                detail_type=["ECS Task State Change"],
+                detail={
+                    "clusterArn": [cluster.cluster_arn],
+                    "lastStatus": ["STOPPED"],
+                    "stopCode": ["EssentialContainerExited"],
+                },
+            ),
+            targets=[targets.SqsQueue(queue)],
+        )
+
         one_min = Duration.minutes(1)
         tg_metrics = service.target_group.metrics
 
@@ -144,3 +179,5 @@ class InfraStack(Stack):
         CfnOutput(self, "Url", value=f"http://{service.load_balancer.load_balancer_dns_name}")
         CfnOutput(self, "LogGroupName", value=log_group.log_group_name)
         CfnOutput(self, "AlarmTopicArn", value=topic.topic_arn)
+        CfnOutput(self, "IncidentQueueUrl", value=queue.queue_url)
+        CfnOutput(self, "IncidentDlqUrl", value=dlq.queue_url)

@@ -1,0 +1,25 @@
+[project]
+name = "opspilot-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "mauriciob-dev", email = "mauriciob.dev@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.44.23",
+    "pydantic>=2.14.4",
+]
+
+[project.scripts]
+opspilot-agent = "opspilot_agent:main"
+
+[build-system]
+requires = ["uv_build>=0.13.14,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
